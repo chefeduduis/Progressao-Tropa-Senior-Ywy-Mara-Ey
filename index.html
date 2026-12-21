@@ -399,7 +399,7 @@ let managerVariableEntry=null;
 let youthNotes={};
 try{youthNotes=JSON.parse(localStorage.getItem("mapa-senior-notes-import-v8")||"{}")}catch(e){youthNotes={}}
 function noteKey(y,b){return `${y}::${b.id}`;}
-function openConsultation(y,b){const key=noteKey(y,b);const list=requests.filter(r=>r.youth===y&&Number(r.blockId)===Number(b.id)).sort((a,b)=>new Date(b.createdAt||0)-new Date(a.createdAt||0));const notes=Array.isArray(youthNotes[key])?youthNotes[key]:[];document.getElementById("consultNote").value="";document.getElementById("consultNoteWrap").classList.toggle("hidden",!canEdit);document.getElementById("consultContext").textContent=`${y} · ${b.name}`;document.getElementById("consultModal").dataset.youth=y;document.getElementById("consultModal").dataset.blockId=b.id;document.getElementById("consultHistory").innerHTML=(notes.length?notes.map((n,i)=>({n,i})).reverse().map(({n,i})=>`<div class="note-entry"><div class="note-entry-head"><b>Anotação · ${new Date(n.createdAt).toLocaleString("pt-BR")}</b>${canEdit?`<button type="button" class="history-delete" data-note-del="${i}">Apagar</button>`:""}</div><div>${esc(n.text)}</div></div>`).join(""):"")+ (list.length?list.map(r=>{const st={pending:"Aguardando validação",question:"Aguardando esclarecimento",approved:"Aprovada",rejected:"Recusada"}[r.status]||r.status;return `<article class="approved-entry"><strong>${esc(r.itemLabel||"Solicitação")} · ${esc(st)}</strong>${esc(r.explanation||"")}${r.response?`<div><b>Resposta:</b> ${esc(r.response)}</div>`:""}<div class="entry-foot"><small>${new Date(r.createdAt||Date.now()).toLocaleString("pt-BR")}</small>${canEdit?`<button type="button" class="history-delete" data-del="${esc(r.id)}">Apagar</button>`:""}</div></article>`}).join(""):'<p>Este bloco ainda não possui solicitações.</p>');document.querySelectorAll("#consultHistory [data-del]").forEach(btn=>btn.addEventListener("click",()=>askDeleteRequest(btn.dataset.del,y)));document.querySelectorAll("#consultHistory [data-note-del]").forEach(btn=>btn.addEventListener("click",()=>{if(!canEdit)return;const idx=Number(btn.dataset.noteDel);if(!Number.isInteger(idx)||idx<0||idx>=(youthNotes[key]||[]).length)return;if(!confirm("Apagar esta anotação do histórico? Esta ação não poderá ser desfeita."))return;youthNotes[key].splice(idx,1);if(!youthNotes[key].length)delete youthNotes[key];try{localStorage.setItem("mapa-senior-notes-import-v8",JSON.stringify(youthNotes))}catch(e){}openConsultation(y,b)}));showModal("consultModal")}
+function openConsultation(y,b){const key=noteKey(y,b);const list=requests.filter(r=>r.youth===y&&Number(r.blockId)===Number(b.id)).sort((a,b)=>new Date(b.createdAt||0)-new Date(a.createdAt||0));const notes=Array.isArray(youthNotes[key])?youthNotes[key]:[];document.getElementById("consultNote").value="";document.getElementById("consultNoteWrap").classList.toggle("hidden",!canEdit);document.getElementById("consultContext").textContent=`${y} · ${b.name}`;document.getElementById("consultModal").dataset.youth=y;document.getElementById("consultModal").dataset.blockId=b.id;document.getElementById("consultHistory").innerHTML=(notes.length?notes.map((n,i)=>({n,i})).reverse().map(({n,i})=>`<div class="note-entry"><div class="note-entry-head"><b>Anotação · ${new Date(n.createdAt).toLocaleString("pt-BR")}</b>${canEdit?`<button type="button" class="history-delete" data-note-del="${i}">Apagar</button>`:""}</div><div>${esc(n.text)}</div></div>`).join(""):"")+ (list.length?list.map(r=>{const st={pending:"Aguardando validação",question:"Aguardando esclarecimento",approved:"Aprovada",rejected:"Recusada"}[r.status]||r.status;return `<article class="approved-entry"><strong>${esc(r.itemLabel||"Solicitação")} · ${esc(st)}</strong>${esc(r.explanation||"")}${r.response?`<div><b>Resposta:</b> ${esc(r.response)}</div>`:""}<div class="entry-foot"><small>${new Date(r.createdAt||Date.now()).toLocaleString("pt-BR")}</small>${canEdit?`<button type="button" class="history-delete" data-del="${esc(r.id)}">Apagar</button>`:""}</div></article>`}).join(""):'<p>Este bloco ainda não possui solicitações.</p>');document.querySelectorAll("#consultHistory [data-del]").forEach(btn=>btn.addEventListener("click",()=>askDeleteRequest(btn.dataset.del,y)));document.querySelectorAll("#consultHistory [data-note-del]").forEach(btn=>btn.addEventListener("click",()=>{if(!canEdit)return;const idx=Number(btn.dataset.noteDel);if(!Number.isInteger(idx)||idx<0||idx>=(youthNotes[key]||[]).length)return;if(!confirm("Apagar esta anotação do histórico? Esta ação não poderá ser desfeita."))return;youthNotes[key].splice(idx,1);if(!youthNotes[key].length)delete youthNotes[key];try{localStorage.setItem("mapa-senior-notes-import-v8",JSON.stringify(youthNotes))}catch(e){}openConsultation(y,b);saveCloud()}));showModal("consultModal")}
 document.getElementById("saveConsultNote").addEventListener("click",()=>{if(!canEdit)return;const modal=document.getElementById("consultModal"),y=modal.dataset.youth,b=BLOCKS.find(x=>String(x.id)===String(modal.dataset.blockId));const text=document.getElementById("consultNote").value.trim();if(!text||!b)return;const key=noteKey(y,b);(youthNotes[key]??=[]).push({text,createdAt:new Date().toISOString()});try{localStorage.setItem("mapa-senior-notes-import-v8",JSON.stringify(youthNotes))}catch(e){}document.getElementById("consultNote").value="";openConsultation(y,b);saveCloud();});
 let deleteTarget=null;
 function askDeleteRequest(id,y){const r=requests.find(x=>x.id===id);if(!r)return;deleteTarget={id,y,blockId:Number(r.blockId)};const st={pending:"aguardando validação",question:"aguardando esclarecimento",approved:"aprovada",rejected:"recusada"}[r.status]||r.status;document.getElementById("confirmDeleteText").textContent=`${r.itemLabel||"Solicitação"} (${st}) · ${y}`;document.getElementById("confirmDeleteNote").textContent=r.status==="approved"?"A marcação já aplicada ao jovem não será alterada.":"";showModal("confirmDeleteModal")}
@@ -408,7 +408,7 @@ document.getElementById("confirmDeleteNo").addEventListener("click",()=>{deleteT
 function openYouthActions(y,b){const list=requests.filter(r=>r.youth===y&&Number(r.blockId)===Number(b.id)).sort((a,b)=>new Date(b.createdAt||0)-new Date(a.createdAt||0));document.getElementById("consultContext").textContent=y;document.getElementById("consultHistory").innerHTML=(list.length?list.map(r=>{const st={pending:"Aguardando validação",question:"Aguardando esclarecimento",approved:"Aprovada",rejected:"Recusada"}[r.status]||r.status;return `<article class="approved-entry"><strong>${esc(r.itemLabel||"Solicitação")} · ${esc(st)}</strong>${esc(r.explanation||"")}${r.response?`<div><b>Resposta:</b> ${esc(r.response)}</div>`:""}<small>${new Date(r.createdAt||Date.now()).toLocaleString("pt-BR")}</small></article>`}).join(""):'<p>Você ainda não enviou solicitações para este jovem.</p>')+`<div class="modal-actions"><button type="button" id="historySuggest">＋ Sugerir alteração</button></div>`;showModal("consultModal");document.getElementById("historySuggest").addEventListener("click",()=>{closeModal("consultModal");startSuggestion(y,b)})}
 function saveRequests(){try{localStorage.setItem("mapa-senior-requests-import-v8",JSON.stringify(requests))}catch(e){}recordHistory();saveCloudRequests()}
 function undoToast(msg){let t=document.getElementById("undoToast");if(!t){t=document.createElement("div");t.id="undoToast";t.style.cssText="position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#193348;color:#fff;padding:8px 14px;border-radius:8px;font-size:12px;font-weight:750;box-shadow:0 4px 14px #0004;z-index:9999;transition:opacity .25s;pointer-events:none";document.body.appendChild(t)}t.textContent=msg;t.style.opacity="1";clearTimeout(t._h);t._h=setTimeout(()=>{t.style.opacity="0"},1400)}
-function applySnap(str){const o=JSON.parse(str);state=o.state;requests=o.requests;YOUTHS=o.YOUTHS;justApproved.clear();(o.approved||[]).forEach(id=>justApproved.add(id));try{localStorage.setItem(KEY,JSON.stringify(state));localStorage.setItem("mapa-senior-requests-import-v8",JSON.stringify(requests))}catch(e){}persistRoster();populateYouthFilter(youthFilter.value);histLast=str;render()}
+function applySnap(str){const o=JSON.parse(str);state=o.state;requests=o.requests;YOUTHS=o.YOUTHS;justApproved.clear();(o.approved||[]).forEach(id=>justApproved.add(id));try{localStorage.setItem(KEY,JSON.stringify(state));localStorage.setItem("mapa-senior-requests-import-v8",JSON.stringify(requests))}catch(e){}persistRoster();populateYouthFilter(youthFilter.value);histLast=str;render();saveCloud();saveCloudRequests()}
 function undoEdit(){if(!canEdit)return;if(!undoStack.length){undoToast("Nada para desfazer");return}redoStack.push(histLast);applySnap(undoStack.pop());undoToast("↶ Edição desfeita")}
 function redoEdit(){if(!canEdit)return;if(!redoStack.length){undoToast("Nada para refazer");return}undoStack.push(histLast);applySnap(redoStack.pop());undoToast("↷ Edição refeita")}
 document.addEventListener("keydown",e=>{if(!canEdit||!(e.ctrlKey||e.metaKey)||e.altKey)return;const k=(e.key||"").toLowerCase();if(k!=="z"&&k!=="y")return;const t=e.target;if(t&&(t.tagName==="TEXTAREA"||t.isContentEditable||(t.tagName==="INPUT"&&!["checkbox","button","radio"].includes(t.type))))return;e.preventDefault();if(k==="y"||e.shiftKey)redoEdit();else undoEdit()});
@@ -786,16 +786,16 @@ document.getElementById("savecopy").addEventListener("click",()=>{
 let savedGroup="";try{savedGroup=localStorage.getItem("mapa-senior-group")||""}catch(e){}if(savedGroup)document.getElementById("groupName").value=savedGroup;
 
 // Sincronização compartilhada Supabase (fonte comum para todos os dispositivos).
-const SB_URL="https://ztlgllwjvfewdjlyyitv.supabase.co";
-const SB_KEY="sb_publishable_uSUZ3gMVXwokEb2qx9aiCg_-KO9CVYz";
+const SB_URL="https://egttpnkenfejlffgvqbs.supabase.co";
+const SB_KEY="sb_publishable_igv847KnFht_tw5-VxsTYA_M92Ofa8U";
 let cloudReady=false,cloudTimer=null,cloudApplying=false,cloudSaving=false,cloudDirty=false;
-let cloudSyncing=false,cloudLocalVersion=0,cloudBase=null,cloudYouthBase=null;
+let cloudSyncing=false,cloudLocalVersion=0,cloudBase=null,cloudYouthBase=null,cloudNotesBase=null;
 let cloudRequestsDirty=false,cloudRequestsSaving=false,cloudRequestIds=new Set();
 
 async function sbFetch(path,options={}){
   const res=await fetch(SB_URL+"/rest/v1/"+path,{
     ...options,
-    headers:{apikey:SB_KEY,Authorization:"Bearer "+SB_KEY,"Content-Type":"application/json",
+    headers:{apikey:SB_KEY,"Content-Type":"application/json",
       Prefer:"return=representation",...(options.headers||{})}
   });
   if(!res.ok)throw new Error("Supabase "+res.status+" "+(await res.text()).slice(0,220));
@@ -853,8 +853,10 @@ async function writeCloudSafely(){
       const localVersionAtRead=cloudLocalVersion;
       const localState=JSON.parse(JSON.stringify(state));
       const localYouths=JSON.parse(JSON.stringify(YOUTHS));
+      const localNotes=JSON.parse(JSON.stringify(youthNotes));
       const merged=mergeCloudValue(cloudBase,localState,row.progress||{});
       const mergedYouths=mergeCloudValue(cloudYouthBase,localYouths,row.youths||[]);
+      const mergedNotes=mergeCloudValue(cloudNotesBase,localNotes,row.notes||{});
       const filter=row.updated_at
         ? "mapa_senior_data?id=eq.1&updated_at=eq."+encodeURIComponent(row.updated_at)
         : "mapa_senior_data?id=eq.1&updated_at=is.null";
@@ -863,6 +865,7 @@ async function writeCloudSafely(){
         body:JSON.stringify({
           youths:mergedYouths,
           progress:merged,
+          notes:mergedNotes,
           group_name:document.getElementById("groupName").value,
           updated_at:new Date().toISOString()
         })
@@ -870,12 +873,18 @@ async function writeCloudSafely(){
       if(result&&result.length){
         cloudBase=JSON.parse(JSON.stringify(merged));
         cloudYouthBase=JSON.parse(JSON.stringify(mergedYouths));
+        cloudNotesBase=JSON.parse(JSON.stringify(mergedNotes));
         if(cloudLocalVersion===localVersionAtRead){
           state=merged;
           YOUTHS=mergedYouths;
+          youthNotes=mergedNotes;
           cloudDirty=false;
-          try{localStorage.setItem(KEY,JSON.stringify(state));localStorage.setItem("mapa-senior-youths-import-v8",JSON.stringify(YOUTHS));}catch(e){}
-          populateYouthFilter("all");render();
+          try{
+            localStorage.setItem(KEY,JSON.stringify(state));
+            localStorage.setItem("mapa-senior-youths-import-v8",JSON.stringify(YOUTHS));
+            localStorage.setItem("mapa-senior-notes-import-v8",JSON.stringify(youthNotes));
+          }catch(e){}
+          populateYouthFilter(youthFilter.value);render();
         }else{
           // Houve outra edição enquanto a gravação estava em andamento: não descarta a edição mais nova.
           cloudDirty=true;
@@ -943,11 +952,12 @@ async function syncCloud(){
     if(!rows||!rows.length){
       cloudApplying=true;
       await sbFetch("mapa_senior_data",{method:"POST",body:JSON.stringify({
-        id:1,youths:YOUTHS,progress:state,group_name:document.getElementById("groupName").value,
+        id:1,youths:YOUTHS,progress:state,notes:youthNotes,group_name:document.getElementById("groupName").value,
         updated_at:new Date().toISOString()
       })});
       cloudBase=JSON.parse(JSON.stringify(state));
       cloudYouthBase=JSON.parse(JSON.stringify(YOUTHS));
+      cloudNotesBase=JSON.parse(JSON.stringify(youthNotes));
       cloudReady=true;
       return;
     }
@@ -961,6 +971,7 @@ async function syncCloud(){
     if(cloudLocalVersion!==versionAtStart || cloudDirty){
       cloudBase=JSON.parse(JSON.stringify(row.progress||{}));
       cloudYouthBase=JSON.parse(JSON.stringify(row.youths||[]));
+      cloudNotesBase=JSON.parse(JSON.stringify(row.notes||{}));
       cloudReady=true;
       return;
     }
@@ -973,24 +984,38 @@ async function syncCloud(){
       YOUTHS=row.youths;
       cloudYouthBase=JSON.parse(JSON.stringify(row.youths));
     }
+    if(row.notes&&typeof row.notes==="object"){
+      youthNotes=row.notes;
+      cloudNotesBase=JSON.parse(JSON.stringify(row.notes));
+    }
     if(row.group_name)document.getElementById("groupName").value=row.group_name;
     try{
       localStorage.setItem(KEY,JSON.stringify(state));
       localStorage.setItem("mapa-senior-youths-import-v8",JSON.stringify(YOUTHS));
+      localStorage.setItem("mapa-senior-notes-import-v8",JSON.stringify(youthNotes));
     }catch(e){}
     // Uma lista vazia também é um estado válido: limpa solicitações apagadas em outros dispositivos.
     if(Array.isArray(remoteRequests)){
-      requests=remoteRequests.map(r=>({
-        id:r.id,youth:r.youth_name,blockId:Number(r.block_id),
-        blockName:(BLOCKS.find(b=>b.id===Number(r.block_id))||{}).name||"",
-        itemType:r.item_type,itemValue:"",itemLabel:r.item_name,
-        explanation:r.justification||"",status:r.status,response:r.response||"",createdAt:r.created_at
-      }));
+      requests=remoteRequests.map(r=>{
+        let itemValue="";
+        if(r.item_type==="fixed"||r.item_type==="variable"){
+          const m=String(r.item_name||"").match(/(\d+)\s*$/);
+          itemValue=m?String(Math.max(0,Number(m[1])-1)):"0";
+        }else if(r.item_type==="specialty"||r.item_type==="badge"){
+          itemValue=String(r.item_name||"").replace(/^[^:]+:\s*/,"");
+        }
+        return {
+          id:r.id,youth:r.youth_name,blockId:Number(r.block_id),
+          blockName:(BLOCKS.find(b=>b.id===Number(r.block_id))||{}).name||"",
+          itemType:r.item_type,itemValue,itemLabel:r.item_name,
+          explanation:r.justification||"",status:r.status,response:r.response||"",createdAt:r.created_at
+        };
+      });
       cloudRequestIds=new Set(requests.map(r=>r.id));
       try{localStorage.setItem("mapa-senior-requests-import-v8",JSON.stringify(requests));}catch(e){}
     }
     cloudReady=true;
-    populateYouthFilter("all");
+    populateYouthFilter(youthFilter.value);
     render();
   }catch(e){
     console.error("Sincronização Supabase:",e);
