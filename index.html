@@ -790,6 +790,7 @@ const SB_URL="https://egttpnkenfejlffgvqbs.supabase.co";
 const SB_KEY="sb_publishable_igv847KnFht_tw5-VxsTYA_M92Ofa8U";
 let cloudReady=false,cloudTimer=null,cloudApplying=false,cloudSaving=false,cloudDirty=false;
 let cloudSyncing=false,cloudLocalVersion=0,cloudBase=null,cloudYouthBase=null,cloudNotesBase=null;
+let cloudLastUpdatedAt=null,cloudLastRequestsSig="",cloudLastWriteAt=0;
 let cloudRequestsDirty=false,cloudRequestsSaving=false,cloudRequestIds=new Set();
 
 async function sbFetch(path,options={}){
@@ -799,7 +800,8 @@ async function sbFetch(path,options={}){
       Prefer:"return=representation",...(options.headers||{})}
   });
   if(!res.ok)throw new Error("Supabase "+res.status+" "+(await res.text()).slice(0,220));
-  return res.status===204?null:res.json();
+  const text=await res.text();
+  return text?JSON.parse(text):null;
 }
 
 // Mescla alterações locais sobre a versão remota, preservando alterações de outros dispositivos.
@@ -835,11 +837,12 @@ function mergeCloudValue(base,local,remote){
 
 function saveCloud(){
   cloudLocalVersion++;
+  cloudLastWriteAt=Date.now();
   if(!cloudReady){cloudDirty=true;return;}
   if(cloudApplying)return;
   cloudDirty=true;
   clearTimeout(cloudTimer);
-  cloudTimer=setTimeout(()=>{cloudTimer=null;writeCloudSafely();},450);
+  cloudTimer=setTimeout(()=>{cloudTimer=null;writeCloudSafely();},280);
 }
 
 async function writeCloudSafely(){
@@ -854,9 +857,11 @@ async function writeCloudSafely(){
       const localState=JSON.parse(JSON.stringify(state));
       const localYouths=JSON.parse(JSON.stringify(YOUTHS));
       const localNotes=JSON.parse(JSON.stringify(youthNotes));
+      const remoteUpdatedBeforeWrite=row.updated_at||null;
       const merged=mergeCloudValue(cloudBase,localState,row.progress||{});
       const mergedYouths=mergeCloudValue(cloudYouthBase,localYouths,row.youths||[]);
       const mergedNotes=mergeCloudValue(cloudNotesBase,localNotes,row.notes||{});
+      const hadExternalChanges=cloudLastUpdatedAt!==null && remoteUpdatedBeforeWrite!==cloudLastUpdatedAt;
       const filter=row.updated_at
         ? "mapa_senior_data?id=eq.1&updated_at=eq."+encodeURIComponent(row.updated_at)
         : "mapa_senior_data?id=eq.1&updated_at=is.null";
@@ -871,6 +876,9 @@ async function writeCloudSafely(){
         })
       });
       if(result&&result.length){
+        const savedRow=result[0];
+        cloudLastUpdatedAt=savedRow.updated_at||cloudLastUpdatedAt;
+        cloudLastWriteAt=Date.now();
         cloudBase=JSON.parse(JSON.stringify(merged));
         cloudYouthBase=JSON.parse(JSON.stringify(mergedYouths));
         cloudNotesBase=JSON.parse(JSON.stringify(mergedNotes));
@@ -884,7 +892,11 @@ async function writeCloudSafely(){
             localStorage.setItem("mapa-senior-youths-import-v8",JSON.stringify(YOUTHS));
             localStorage.setItem("mapa-senior-notes-import-v8",JSON.stringify(youthNotes));
           }catch(e){}
-          populateYouthFilter(youthFilter.value);render();
+          // Só redesenha a tela se outro dispositivo também alterou os dados nesse meio-tempo.
+          if(hadExternalChanges){
+            populateYouthFilter(youthFilter.value);
+            render();
+          }
         }else{
           // Houve outra edição enquanto a gravação estava em andamento: não descarta a edição mais nova.
           cloudDirty=true;
@@ -899,7 +911,7 @@ async function writeCloudSafely(){
     undoToast("Falha ao salvar na nuvem — mantenha esta aba aberta e tente novamente");
   }finally{
     cloudSaving=false;
-    if(cloudDirty&&!cloudTimer)cloudTimer=setTimeout(()=>{cloudTimer=null;writeCloudSafely();},900);
+    if(cloudDirty&&!cloudTimer)cloudTimer=setTimeout(()=>{cloudTimer=null;writeCloudSafely();},700);
   }
 }
 
@@ -931,6 +943,7 @@ async function saveCloudRequests(){
         });
       }
       cloudRequestIds=currentIds;
+      cloudLastRequestsSig=JSON.stringify(valid.map(r=>[r.id,r.status,r.response||"",r.explanation||"",r.itemLabel||""]));
       try{localStorage.setItem("mapa-senior-requests-import-v8",JSON.stringify(requests));}catch(e){}
     }
   }catch(e){
@@ -945,16 +958,20 @@ async function saveCloudRequests(){
 
 async function syncCloud(){
   if(cloudSyncing||cloudApplying||cloudSaving||cloudDirty||cloudRequestsSaving||cloudRequestsDirty)return;
+  // Evita sobrescrever a tela logo após uma rajada de cliques locais.
+  if(cloudReady && cloudLastWriteAt && (Date.now()-cloudLastWriteAt)<2000)return;
   cloudSyncing=true;
   const versionAtStart=cloudLocalVersion;
   try{
     const rows=await sbFetch("mapa_senior_data?id=eq.1&select=*");
     if(!rows||!rows.length){
       cloudApplying=true;
+      const nowIso=new Date().toISOString();
       await sbFetch("mapa_senior_data",{method:"POST",body:JSON.stringify({
         id:1,youths:YOUTHS,progress:state,notes:youthNotes,group_name:document.getElementById("groupName").value,
-        updated_at:new Date().toISOString()
+        updated_at:nowIso
       })});
+      cloudLastUpdatedAt=nowIso;
       cloudBase=JSON.parse(JSON.stringify(state));
       cloudYouthBase=JSON.parse(JSON.stringify(YOUTHS));
       cloudNotesBase=JSON.parse(JSON.stringify(youthNotes));
@@ -969,49 +986,68 @@ async function syncCloud(){
     // Se houve edição durante a consulta inicial, usa o snapshot remoto apenas como base
     // de comparação e preserva a edição local para enviá-la em seguida.
     if(cloudLocalVersion!==versionAtStart || cloudDirty){
+      cloudLastUpdatedAt=row.updated_at||cloudLastUpdatedAt;
       cloudBase=JSON.parse(JSON.stringify(row.progress||{}));
       cloudYouthBase=JSON.parse(JSON.stringify(row.youths||[]));
       cloudNotesBase=JSON.parse(JSON.stringify(row.notes||{}));
       cloudReady=true;
       return;
     }
+
+    const remoteUpdatedAt=row.updated_at||null;
+    const dataChanged=!cloudReady || remoteUpdatedAt!==cloudLastUpdatedAt;
+    const mappedRequests=Array.isArray(remoteRequests)?remoteRequests.map(r=>{
+      let itemValue="";
+      if(r.item_type==="fixed"||r.item_type==="variable"){
+        const m=String(r.item_name||"").match(/(\d+)\s*$/);
+        itemValue=m?String(Math.max(0,Number(m[1])-1)):"0";
+      }else if(r.item_type==="specialty"||r.item_type==="badge"){
+        itemValue=String(r.item_name||"").replace(/^[^:]+:\s*/,"");
+      }
+      return {
+        id:r.id,youth:r.youth_name,blockId:Number(r.block_id),
+        blockName:(BLOCKS.find(b=>b.id===Number(r.block_id))||{}).name||"",
+        itemType:r.item_type,itemValue,itemLabel:r.item_name,
+        explanation:r.justification||"",status:r.status,response:r.response||"",createdAt:r.created_at
+      };
+    }):null;
+    const nextReqSig=mappedRequests
+      ? JSON.stringify(mappedRequests.map(r=>[r.id,r.status,r.response||"",r.explanation||"",r.itemLabel||""]))
+      : cloudLastRequestsSig;
+    const requestsChanged=mappedRequests!==null && (!cloudReady || nextReqSig!==cloudLastRequestsSig);
+
+    // Se nada mudou na nuvem desde a última leitura, evita regravar localStorage e redesenhar o DOM.
+    if(!dataChanged && !requestsChanged){
+      cloudReady=true;
+      return;
+    }
+
     cloudApplying=true;
-    if(row.progress&&typeof row.progress==="object"){
-      state=row.progress;
-      cloudBase=JSON.parse(JSON.stringify(row.progress));
+    if(dataChanged){
+      if(row.progress&&typeof row.progress==="object"){
+        state=row.progress;
+        cloudBase=JSON.parse(JSON.stringify(row.progress));
+      }
+      if(Array.isArray(row.youths)&&row.youths.length){
+        YOUTHS=row.youths;
+        cloudYouthBase=JSON.parse(JSON.stringify(row.youths));
+      }
+      if(row.notes&&typeof row.notes==="object"){
+        youthNotes=row.notes;
+        cloudNotesBase=JSON.parse(JSON.stringify(row.notes));
+      }
+      if(row.group_name)document.getElementById("groupName").value=row.group_name;
+      cloudLastUpdatedAt=remoteUpdatedAt;
+      try{
+        localStorage.setItem(KEY,JSON.stringify(state));
+        localStorage.setItem("mapa-senior-youths-import-v8",JSON.stringify(YOUTHS));
+        localStorage.setItem("mapa-senior-notes-import-v8",JSON.stringify(youthNotes));
+      }catch(e){}
     }
-    if(Array.isArray(row.youths)&&row.youths.length){
-      YOUTHS=row.youths;
-      cloudYouthBase=JSON.parse(JSON.stringify(row.youths));
-    }
-    if(row.notes&&typeof row.notes==="object"){
-      youthNotes=row.notes;
-      cloudNotesBase=JSON.parse(JSON.stringify(row.notes));
-    }
-    if(row.group_name)document.getElementById("groupName").value=row.group_name;
-    try{
-      localStorage.setItem(KEY,JSON.stringify(state));
-      localStorage.setItem("mapa-senior-youths-import-v8",JSON.stringify(YOUTHS));
-      localStorage.setItem("mapa-senior-notes-import-v8",JSON.stringify(youthNotes));
-    }catch(e){}
-    // Uma lista vazia também é um estado válido: limpa solicitações apagadas em outros dispositivos.
-    if(Array.isArray(remoteRequests)){
-      requests=remoteRequests.map(r=>{
-        let itemValue="";
-        if(r.item_type==="fixed"||r.item_type==="variable"){
-          const m=String(r.item_name||"").match(/(\d+)\s*$/);
-          itemValue=m?String(Math.max(0,Number(m[1])-1)):"0";
-        }else if(r.item_type==="specialty"||r.item_type==="badge"){
-          itemValue=String(r.item_name||"").replace(/^[^:]+:\s*/,"");
-        }
-        return {
-          id:r.id,youth:r.youth_name,blockId:Number(r.block_id),
-          blockName:(BLOCKS.find(b=>b.id===Number(r.block_id))||{}).name||"",
-          itemType:r.item_type,itemValue,itemLabel:r.item_name,
-          explanation:r.justification||"",status:r.status,response:r.response||"",createdAt:r.created_at
-        };
-      });
+    if(requestsChanged){
+      requests=mappedRequests;
       cloudRequestIds=new Set(requests.map(r=>r.id));
+      cloudLastRequestsSig=nextReqSig;
       try{localStorage.setItem("mapa-senior-requests-import-v8",JSON.stringify(requests));}catch(e){}
     }
     cloudReady=true;
@@ -1023,7 +1059,7 @@ async function syncCloud(){
   }finally{
     cloudApplying=false;
     cloudSyncing=false;
-    if(cloudDirty&&!cloudTimer)cloudTimer=setTimeout(()=>{cloudTimer=null;writeCloudSafely();},500);
+    if(cloudDirty&&!cloudTimer)cloudTimer=setTimeout(()=>{cloudTimer=null;writeCloudSafely();},400);
   }
 }
 window.addEventListener("online",()=>{if(!cloudReady)syncCloud();else saveCloud();});
